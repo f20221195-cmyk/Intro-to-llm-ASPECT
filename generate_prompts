@@ -1,0 +1,48 @@
+import os
+
+COOKBOOKS_DIR = "aspect/cookbooks"
+OUTPUT_DIR = "generated_prompts"
+
+PROMPT_HEADER = """You are a geodynamics and numerical modeling expert familiar with ASPECT.
+
+Reverse-engineer the following ASPECT parameter (.prm) file into a structured,
+scientifically precise natural-language description.
+
+Rules:
+- Do not invent physics or parameters.
+- Use only information explicitly present.
+- Organize the explanation exactly in the sections below.
+
+Sections:
+1. Model Overview
+2. Governing Physical Assumptions
+3. Geometry and Domain
+4. Initial and Boundary Conditions
+5. Material Model and Rheology
+6. Gravity and Buoyancy
+7. Numerical Methods and Solvers
+8. Model Termination Criteria
+9. Output and Postprocessing
+10. Reproducible Summary
+
+ASPECT parameter file:
+"""
+
+os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+for root, _, files in os.walk(COOKBOOKS_DIR):
+    for file in files:
+        if file.endswith(".prm"):
+            prm_path = os.path.join(root, file)
+            with open(prm_path, "r", encoding="utf-8") as f:
+                prm_content = f.read()
+
+            prompt = PROMPT_HEADER + "\n```text\n" + prm_content + "\n```"
+
+            rel_path = os.path.relpath(prm_path, COOKBOOKS_DIR)
+            prompt_name = rel_path.replace(os.sep, "_").replace(".prm", "_prompt.txt")
+
+            with open(os.path.join(OUTPUT_DIR, prompt_name), "w", encoding="utf-8") as out:
+                out.write(prompt)
+
+            print(f"Generated prompt for {prm_path}")

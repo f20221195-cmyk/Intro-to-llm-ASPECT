@@ -1,0 +1,21 @@
+# 1: Time step number
+# 2: Time (years)
+# 3: Time step size (years)
+# 4: Number of mesh cells
+# 5: Number of Stokes degrees of freedom
+# 6: Number of temperature degrees of freedom
+# 7: Number of degrees of freedom for all compositions
+# 8: Iterations for temperature solver
+# 9: Iterations for composition solver 1
+# 10: Iterations for Stokes solver
+# 11: Velocity iterations in Stokes preconditioner
+# 12: Schur complement iterations in Stokes preconditioner
+# 13: RMS velocity (m/year)
+# 14: Max. velocity (m/year)
+# 15: Minimal value for composition C_1
+# 16: Maximal value for composition C_1
+# 17: Global mass for composition C_1
+0 0.000000000000e+00 0.000000000000e+00 120 4438 1405 3240 0 0 11 12 12 3.63104359e-02 1.32002565e-01  0.00000000e+00 1.00000000e+00 1.20352286e+16 
+1 1.181624755018e+05 1.181624755018e+05 120 4438 1405 3240 0 3  2  3  3 2.41024459e-02 7.53663477e-02 -1.49999652e-02 1.00479744e+00 1.04849961e+16 
+2 3.257565824658e+05 2.075941069640e+05 120 4438 1405 3240 0 4  3  4  4 2.52392351e-02 8.78423646e-02 -3.33006837e-05 1.00000000e+00 1.23650129e+16 
+3 5.000000000000e+05 1.742434175342e+05 218 7690 2440 5886 0 4  8  9  9 2.55458090e-02 8.81634655e-02 -1.41950075e-02 1.00000000e+00 1.27968608e+16 

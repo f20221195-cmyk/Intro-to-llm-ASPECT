@@ -1,0 +1,391 @@
+/*
+ Copyright (C) 2015 - 2023 by the authors of the ASPECT code.
+
+ This file is part of ASPECT.
+
+ ASPECT is free software; you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation; either version 2, or (at your option)
+ any later version.
+
+ ASPECT is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with ASPECT; see the file LICENSE.  If not see
+ <http://www.gnu.org/licenses/>.
+ */
+
+#include <aspect/introspection.h>
+#include <aspect/material_model/interface.h>
+#include <aspect/material_model/additional_outputs/anisotropic_viscosity.h>
+#include <aspect/simulator/assemblers/stokes_anisotropic_viscosity.h>
+#include <deal.II/base/parameter_handler.h>
+#include <deal.II/base/patterns.h>
+#include <deal.II/base/point.h>
+#include <deal.II/base/quadrature.h>
+#include <deal.II/base/table_indices.h>
+#include <deal.II/base/tensor.h>
+#include <deal.II/fe/fe.h>
+#include <deal.II/fe/fe_update_flags.h>
+#include <deal.II/grid/tria_iterator_base.h>
+#include <array>
+#include <cmath>
+#include <functional>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include <aspect/simulator_access.h>
+#include <aspect/simulator.h>
+#include <aspect/global.h>
+
+#include <deal.II/base/quadrature_lib.h>
+#include <deal.II/fe/fe_values.h>
+#include <deal.II/dofs/dof_tools.h>
+#include <deal.II/base/geometry_info.h>
+
+#include <aspect/material_model/simple.h>
+#include <aspect/gravity_model/interface.h>
+#include <aspect/simulator/assemblers/stokes.h>
+#include <aspect/simulator_signals.h>
+#include <aspect/postprocess/particles.h>
+
+#include <deal.II/base/symmetric_tensor.h>
+#include <deal.II/base/signaling_nan.h>
+
+namespace aspect
+{
+  namespace MaterialModel
+  {
+    // The AV material model calculates an anisotropic viscosity tensor from director vectors and the normal and shear
+    // viscosities (defined in the .prm file). In contrast to the `Anisotropic` material model, the principal directions of the
+    // tensor are not read from an input file, but instead are computed at every quadrature point. This material model is used in T independent models.
+    // All the parameters are defined below.
+    template <int dim>
+    class AV : public MaterialModel::Simple<dim>
+    {
+      public:
+        void initialize() override;
+
+        void evaluate (const MaterialModel::MaterialModelInputs<dim> &in,
+                       MaterialModel::MaterialModelOutputs<dim> &out) const override;
+
+        static void declare_parameters (ParameterHandler &prm);
+
+        void parse_parameters (ParameterHandler &prm) override;
+
+        bool is_compressible () const override;
+
+        double reference_density () const;
+
+        void create_additional_named_outputs(MaterialModel::MaterialModelOutputs<dim> &out) const override;
+
+      private:
+        double eta_N, viscosity_ratio; //normal viscosity and ratio between the shear and the normal viscosities
+        static int delta (const unsigned int i, const unsigned int j); //kronecker delta function
+        void set_assemblers(const SimulatorAccess<dim> &,
+                            Assemblers::Manager<dim> &assemblers) const;
+    };
+  }
+}
+
+namespace aspect
+{
+
+//Next session is a more evolved implementation of anisotropic viscosity in the material model based on Jonathan Perry-Houts'paper
+  namespace MaterialModel
+  {
+    template <int dim>
+    void
+    AV<dim>::set_assemblers(const SimulatorAccess<dim> &,
+                            Assemblers::Manager<dim> &assemblers) const
+    {
+      for (unsigned int i=0; i<assemblers.stokes_preconditioner.size(); ++i)
+        {
+          if (Plugins::plugin_type_matches<Assemblers::StokesPreconditioner<dim>>(*(assemblers.stokes_preconditioner[i])))
+            assemblers.stokes_preconditioner[i] = std::make_unique<Assemblers::StokesPreconditionerAnisotropicViscosity<dim>> ();
+        }
+
+      for (unsigned int i=0; i<assemblers.stokes_system.size(); ++i)
+        {
+          if (Plugins::plugin_type_matches<Assemblers::StokesIncompressibleTerms<dim>>(*(assemblers.stokes_system[i])))
+            assemblers.stokes_system[i] = std::make_unique<Assemblers::StokesIncompressibleTermsAnisotropicViscosity<dim>> ();
+        }
+    }
+
+
+
+    template <int dim>
+    void
+    AV<dim>::
+    initialize()
+    {
+      this->get_signals().set_assemblers.connect (std::bind(&AV<dim>::set_assemblers,
+                                                            std::cref(*this),
+                                                            std::placeholders::_1,
+                                                            std::placeholders::_2));
+      AssertThrow((dim==2),
+                  ExcMessage("For now the anisotropic viscosity assemblers work only in 2D"));
+
+    }
+
+
+
+    template <int dim>
+    void
+    AV<dim>::evaluate (const MaterialModel::MaterialModelInputs<dim> &in,
+                       MaterialModel::MaterialModelOutputs<dim> &out) const
+    {
+      const std::shared_ptr<MaterialModel::AnisotropicViscosity<dim>> anisotropic_viscosity =
+        out.template get_additional_output_object<MaterialModel::AnisotropicViscosity<dim>>();
+
+      AssertThrow((this->introspection().compositional_name_exists("gamma")),
+                  ExcMessage("AV material model only works if there is a compositional field called gamma."));
+      AssertThrow(this->introspection().compositional_name_exists("ni"),
+                  ExcMessage("AV material model only works if there is a compositional field called ni."));
+      AssertThrow(this->introspection().compositional_name_exists("nj"),
+                  ExcMessage("AV material model only works if there is a compositional field called nj."));
+      if (dim == 3)
+        AssertThrow(this->introspection().compositional_name_exists("nk"),
+                    ExcMessage("AV material model only works if there is a compositional field called nk."));
+
+      const unsigned int c_idx_gamma = this->introspection().compositional_index_for_name("gamma");
+
+      std::vector<unsigned int> c_idx_n;
+      c_idx_n.push_back (this->introspection().compositional_index_for_name("ni"));
+      c_idx_n.push_back (this->introspection().compositional_index_for_name("nj"));
+      if (dim == 3)
+        c_idx_n.push_back (this->introspection().compositional_index_for_name("nk"));
+
+      // Get the grad_u tensor, at the center of this cell, if possible.
+
+      std::vector<Tensor<2,dim>> velocity_gradients (in.n_evaluation_points());
+      if (in.current_cell.state() == IteratorState::valid)
+        {
+          std::vector<Point<dim>> quadrature_positions(in.n_evaluation_points());
+          for (unsigned int i=0; i < in.n_evaluation_points(); ++i)
+            quadrature_positions[i] = this->get_mapping().transform_real_to_unit_cell(in.current_cell, in.position[i]);
+
+          // FEValues requires a quadrature and we provide the default quadrature
+          // as we only need to evaluate the gradients of the solution.
+          FEValues<dim> fe_values (this->get_mapping(),
+                                   this->get_fe(),
+                                   Quadrature<dim>(quadrature_positions),
+                                   update_gradients);
+          fe_values.reinit (in.current_cell);
+          fe_values[this->introspection().extractors.velocities]
+          .get_function_gradients(this->get_solution(), velocity_gradients);
+        }
+
+      for (unsigned int q=0; q<in.n_evaluation_points(); ++q)
+        {
+          out.densities[q] = (in.composition[q][c_idx_gamma] > 0.8 ? 1 : 0);
+          out.viscosities[q] = eta_N;
+          out.thermal_expansion_coefficients[q] = 0;
+          out.specific_heat[q] = 0;
+          out.thermal_conductivities[q] = 0;
+          out.compressibilities[q] = 0.0;
+          out.entropy_derivative_pressure[q] = 0.0;
+          out.entropy_derivative_temperature[q] = 0.0;
+          for (unsigned int c=0; c<in.composition[q].size(); ++c)
+            out.reaction_terms[q][c] = 0.0;
+
+          Tensor<1,dim> n;
+          for (unsigned int i=0; i<dim; ++i)
+            n[i] = in.composition[q][c_idx_n[i]];
+
+          // The computation of the viscosity tensor is only
+          // necessary after the simulator has been initialized.
+          if (this->simulator_is_past_initialization())
+            {
+              Tensor<1,dim> n_dot;
+              if (n.norm() > 0.5 && in.composition[q][c_idx_gamma] > 0.8)
+                {
+                  // Symmetric and anti-symmetric parts of grad_u
+                  const SymmetricTensor<2,dim> D = symmetrize(velocity_gradients[q]);
+                  Tensor<2,dim> W;
+                  for (unsigned int i=0; i<dim; ++i)
+                    for (unsigned int j=0; j<dim; ++j)
+                      W[i][j] = velocity_gradients[q][i][j] - D[i][j];
+
+                  for (unsigned int i=0; i<dim; ++i)
+                    {
+                      // outer summation over each value of j.
+                      for (unsigned int j=0; j<dim; ++j)
+                        {
+                          float Wn = W[i][j];
+                          for (unsigned int k=0; k<dim; ++k)
+                            {
+                              Wn -= D[k][i]*n[k]*n[j] - D[k][j]*n[k]*n[i];
+                            }
+                          n_dot[i] += Wn * n[j];
+                        }
+                    }
+
+                  // make sure that n is a unit vector. We have checked
+                  // above that n != 0.0.
+                  // handle time step 0 differently, because time step length is 0
+                  if (this->get_timestep() == 0)
+                    {
+                      n_dot = (n/n.norm())-n;
+                    }
+                  else
+                    {
+                      Tensor<1,dim> n_new = n + (n_dot * this->get_timestep());
+                      Assert (n_new.norm() != 0, ExcInternalError());
+                      n_new /= n_new.norm();
+                      n_dot = (n_new-n)/ this->get_timestep();
+                    }
+                }
+              else
+                {
+                  n_dot = 0;
+                }
+              // update  n[i] = in.composition[q][c_idx_n[i]] with adding to it n_dot*dt
+              for (unsigned int i=0; i<dim; ++i)
+                if (this->get_timestep() == 0)
+                  out.reaction_terms[q][c_idx_n[i]] = n_dot[i];
+                else
+                  out.reaction_terms[q][c_idx_n[i]] = n_dot[i] * this->get_timestep();
+
+              if (n.norm() > 0.5)
+                {
+                  n /= n.norm();
+                  SymmetricTensor<4,dim> Lambda;
+                  for (unsigned int i=0; i<dim; ++i)
+                    for (unsigned int j=0; j<dim; ++j)
+                      for (unsigned int k=0; k<dim; ++k)
+                        for (unsigned int l=0; l<dim; ++l)
+                          Lambda[i][j][k][l] = 1./2. * (n[i]*n[k]*delta(l,j)
+                                                        + n[j]*n[k]*delta(i,l)
+                                                        + n[i]*n[l]*delta(k,j)
+                                                        + n[j]*n[l]*delta(i,k))
+                                               - 2*n[i]*n[j]*n[k]*n[l];
+
+                  if (anisotropic_viscosity != nullptr)
+                    {
+                      anisotropic_viscosity->stress_strain_directors[q] =dealii::identity_tensor<dim> ()
+                                                                         - (1. - viscosity_ratio) * Lambda;
+                      SymmetricTensor<2,3> ViscoTensor;
+                      ViscoTensor[0][0]=anisotropic_viscosity->stress_strain_directors[q][0][0][0][0];
+                      ViscoTensor[0][1]=anisotropic_viscosity->stress_strain_directors[q][0][0][1][1];
+                      ViscoTensor[0][2]=anisotropic_viscosity->stress_strain_directors[q][0][0][0][1] * std::sqrt(2);
+                      ViscoTensor[1][0]=anisotropic_viscosity->stress_strain_directors[q][1][1][0][0];
+                      ViscoTensor[1][1]=anisotropic_viscosity->stress_strain_directors[q][1][1][1][1];
+                      ViscoTensor[1][2]=anisotropic_viscosity->stress_strain_directors[q][1][1][0][1] * std::sqrt(2);
+                      ViscoTensor[2][0]=anisotropic_viscosity->stress_strain_directors[q][0][1][0][0] * std::sqrt(2);
+                      ViscoTensor[2][1]=anisotropic_viscosity->stress_strain_directors[q][0][1][1][1] * std::sqrt(2);
+                      ViscoTensor[2][2]=anisotropic_viscosity->stress_strain_directors[q][0][1][0][1] * 2;
+
+                      const std::array<double,3> Viscoeigenvalues = eigenvalues(ViscoTensor);
+                      for (unsigned int i=0; i<3; ++i)
+                        {
+                          AssertThrow((Viscoeigenvalues[i]>0),
+                                      ExcMessage("Eigenvalue "+ std::to_string(i) + " of the viscosity tensor is negative at " +
+                                                 std::to_string(Viscoeigenvalues[i]) + ". This is not allowed."));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+
+
+    template <int dim>
+    int
+    AV<dim>::delta (const unsigned int i,
+                    const unsigned int j)
+    {
+      return (i == j ? 1 : 0);
+    }
+
+
+
+    template <int dim>
+    bool
+    AV<dim>::is_compressible () const
+    {
+      return false;
+    }
+
+
+
+    template <int dim>
+    double
+    AV<dim>::reference_density () const
+    {
+      return 1.0;
+    }
+
+
+
+    template <int dim>
+    void
+    AV<dim>::parse_parameters (ParameterHandler &prm)
+    {
+      prm.enter_subsection("Material model");
+      {
+        prm.enter_subsection("AV");
+        {
+          eta_N = prm.get_double("Normal viscosity");
+          viscosity_ratio = prm.get_double("Shear viscosity")/eta_N;
+        }
+        prm.leave_subsection();
+      }
+      prm.leave_subsection();
+    }
+
+
+
+    template <int dim>
+    void
+    AV<dim>::declare_parameters (ParameterHandler &prm)
+    {
+      prm.enter_subsection("Material model");
+      {
+        prm.enter_subsection("AV");
+        {
+          prm.declare_entry ("Normal viscosity", "1e-3",
+                             Patterns::Double(),
+                             "Magnitude of normal viscosity.");
+          prm.declare_entry ("Shear viscosity", "1e-4",
+                             Patterns::Double(),
+                             "Magnitude of shear viscosity.");
+        }
+        prm.leave_subsection();
+      }
+      prm.leave_subsection();
+    }
+
+
+
+    template <int dim>
+    void
+    AV<dim>::create_additional_named_outputs(MaterialModel::MaterialModelOutputs<dim> &out) const
+    {
+      if (out.template has_additional_output_object<AnisotropicViscosity<dim>>() == false)
+        {
+          const unsigned int n_points = out.n_evaluation_points();
+          out.additional_outputs.push_back(
+            std::make_unique<MaterialModel::AnisotropicViscosity<dim>> (n_points));
+        }
+    }
+  }
+}
+
+
+
+// explicit instantiations
+namespace aspect
+{
+  namespace MaterialModel
+  {
+    ASPECT_REGISTER_MATERIAL_MODEL(AV,
+                                   "AV material",
+                                   "Transverse isotropic material model.")
+  }
+}

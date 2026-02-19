@@ -1,0 +1,92 @@
+# ASPECT parameter file
+
+set Dimension = 2
+set Initial global refinement = 3
+set Maximum refinement level = 8
+set Initial adaptive refinement = 0
+
+subsection Unit system
+  set Unit system = dimensional
+  set Magnitude = 11.859055
+end
+
+subsection Geometry model
+  set Geometry model = box
+  subsection Box
+    set X extent = 1e6
+    set Y extent = 1e6
+  end
+end
+
+subsection Material model
+  set Material model = viscous
+  set Reference density = 3157.338207
+  set Thermal expansion coefficient = 2.120716e-05
+  set Specific heat = 1200
+  set Thermal conductivity = 3
+  set Reference temperature = 1600
+  set Reference pressure = 0
+
+  subsection Viscosity model
+    set Viscosity model = constant
+    set Constant viscosity = 9.339474e+19
+  end
+end
+
+subsection Boundary conditions
+  subsection Velocity boundary conditions
+    set Bottom = free slip
+    set Top = free slip
+    set Left = free slip
+    set Right = free slip
+  end
+  subsection Temperature boundary conditions
+    set Bottom = fixed temperature
+    set Top = fixed temperature
+    subsection Fixed temperature
+      set Bottom temperature = 1600
+      set Top temperature = 300
+    end
+  end
+end
+
+subsection Initial conditions
+  subsection Temperature model
+    set Temperature model = adiabatic
+    subsection Adiabatic
+      set Surface temperature = 300
+      set Adiabatic surface temperature = 300
+      set Adiabatic gradient = 0.5e-3 # K/m
+    end
+  end
+end
+
+subsection Stokes solver
+  set Linear solver = iterative
+  set Iterative solver type = gmres
+  set Preconditioner = block triangular
+  set Tolerance = 1e-5
+  set Maximum number of iterations = 1000
+end
+
+subsection Thermal solver
+  set Linear solver = iterative
+  set Iterative solver type = gmres
+  set Preconditioner = amg
+  set Tolerance = 1e-5
+  set Maximum number of iterations = 1000
+end
+
+set End time = 1e10
+set Initial time step = 1e6
+set Maximum time step = 1e7
+set Time step refinement factor = 1.2
+set Maximum number of time steps = 100
+
+subsection Postprocess
+  set Output directory = output
+  set Output format = vtu
+  set Output initial step = true
+  set Output frequency = 10
+  set Output variables = temperature, velocity, pressure, viscosity, density, thermal expansion coefficient
+end

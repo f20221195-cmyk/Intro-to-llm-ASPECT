@@ -1,0 +1,62 @@
+set Initial global refinement = 4
+
+subsection Geometry
+  set Model name = box
+  set X extent = 2000e3
+  set Y extent = 2000e3
+  set Z extent = 2000e3
+  set X repetitions = 1
+  set Y repetitions = 1
+  set Z repetitions = 1
+end
+
+subsection Material model
+  set Model name = compressible anelastic liquid
+  set Reference density = 3377.559179
+  set Thermal expansion coefficient = 1.693723e-05
+  set Viscosity = 2.847664e+21
+  set Specific heat capacity = 1250 # J/kg/K, typical mantle value
+  set Thermal conductivity = 3.0 # W/m/K, typical mantle value
+  set Gruneisen parameter = 1.0 # Dimensionless, typical mantle value
+end
+
+subsection Initial temperature
+  set Initial temperature model = perturbation
+  set Background temperature = 273.15 + 1600.0 # 1600 C background
+  set Perturbation magnitude = 9.590237 # Applying the 'Magnitude' parameter here as a temperature perturbation
+  set Perturbation wavelength = 100e3
+  set Perturbation type = random
+end
+
+subsection Boundary conditions
+  subsection Temperature
+    set Top boundary temperature = 273.15 + 0.0 # 0 C at the top
+    set Bottom boundary temperature = 273.15 + 2000.0 # 2000 C at the bottom
+    set Boundary temperature model = box
+  end
+  subsection Velocity
+    set Boundary velocity model = free slip
+  end
+end
+
+subsection Solver
+  set Scheme = coupled
+  set Stokes solver type = iterative
+  set Energy solver type = iterative
+  set Advection solver type = ssp rk3
+  set Time stepping method = cfl
+  set End time = 1e14 # A reasonable end time for a test run
+  set Maximum time step = 1e12
+  set Minimum time step = 1e6
+  set CFL number = 0.5
+end
+
+subsection Postprocess
+  set Output directory = output
+  set Output format = vtu
+  set Output initial refinement = true
+  set Output refinement = true
+  set Output solution = true
+  set Output time step = 1e12
+  set Output statistics = true
+end

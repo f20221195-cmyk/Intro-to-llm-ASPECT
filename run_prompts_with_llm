@@ -1,0 +1,47 @@
+import os
+import subprocess
+
+PROMPTS_DIR = "generated_prompts"
+OUTPUT_DIR = "descriptions"
+MODEL = "hf.co/bartowski/Llama-3.2-1B-Instruct-GGUF"
+
+os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+for file in os.listdir(PROMPTS_DIR):
+    if not file.endswith(".txt"):
+        continue
+
+    prompt_path = os.path.join(PROMPTS_DIR, file)
+    output_path = os.path.join(
+        OUTPUT_DIR,
+        file.replace("_prompt.txt", "_description.txt")
+    )
+
+    print(f"Running LLM on {file}...")
+
+    with open(prompt_path, "r", encoding="utf-8", errors="ignore") as f:
+        prompt = f.read()
+
+    try:
+        result = subprocess.run(
+            ["ollama", "run", MODEL],
+            input=prompt,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="ignore"
+        )
+
+        if result.stdout:
+            with open(output_path, "w", encoding="utf-8") as out:
+                out.write(result.stdout)
+        else:
+            with open(output_path, "w", encoding="utf-8") as out:
+                out.write("ERROR: No output returned by LLM.\n")
+
+    except Exception as e:
+        with open(output_path, "w", encoding="utf-8") as out:
+            out.write(f"ERROR while processing {file}:\n{e}\n")
+
+print("All prompts processed.")

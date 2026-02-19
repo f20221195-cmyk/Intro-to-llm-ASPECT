@@ -1,0 +1,86 @@
+set Dimension = 2
+
+subsection Geometry
+  set Model depth = 2890e3
+  set Model width = 2890e3
+  set X repetitions = 1
+  set Y repetitions = 1
+  set Z repetitions = 1
+  set Boundary indicators = left: 0, right: 1, top: 2, bottom: 3
+end
+
+subsection Initial conditions
+  set Initial global refinement = 5
+  subsection Temperature model
+    set Type = Function
+    set Function expression = 273.15 + (1673.15 - 273.15) * (1 - y / 2890e3) + Magnitude * sin(pi * x / 2890e3) * sin(pi * y / 2890e3)
+    set Magnitude = 10.461476
+  end
+  subsection Composition model
+    set Type = Function
+    set Function expression = 0.5
+  end
+end
+
+subsection Material model
+  set Type = Compositional
+  set Reference density = 2838.027756
+  set Thermal expansion coefficient = 1.379912e-05
+  set Number of compositions = 1
+
+  subsection Composition 0
+    set Density model = Boussinesq approximation
+    set Specific heat = 1200
+    set Thermal conductivity = 3.0
+    set Radioactivity = 0.0
+
+    set Viscosity model = Constant
+    set Constant viscosity = 8.412569e+19
+  end
+end
+
+subsection Boundary conditions
+  subsection Temperature
+    set Top boundary type = Fixed temperature
+    set Top boundary value = 273.15
+    set Bottom boundary type = Fixed temperature
+    set Bottom boundary value = 1673.15
+    set Left boundary type = Adiabatic
+    set Right boundary type = Adiabatic
+  end
+  subsection Velocity
+    set Top boundary type = Free slip
+    set Bottom boundary type = Free slip
+    set Left boundary type = Free slip
+    set Right boundary type = Free slip
+  end
+end
+
+subsection Solver
+  set Scheme = Stokes
+  set Nonlinear solver tolerance = 1e-4
+  set Linear solver tolerance = 1e-6
+end
+
+subsection Time stepping
+  set End time = 1e9 * 365.25 * 24 * 3600
+  set Initial time step = 1e6 * 365.25 * 24 * 3600
+  set Maximum time step = 1e7 * 365.25 * 24 * 3600
+  set Time step refinement factor = 1.2
+end
+
+subsection Output
+  set Output format = vtu
+  set Output directory = output
+  set Output initial refinement = true
+  set Output frequency = 10
+  set Output fields = velocity, pressure, temperature, viscosity, density, compositional_field_0
+end
+
+subsection Refinement
+  set Refinement type = Temperature
+  set Refinement fraction = 0.5
+  set Coarsening fraction = 0.5
+  set Minimum refinement level = 3
+  set Maximum refinement level = 7
+end

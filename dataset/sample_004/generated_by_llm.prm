@@ -1,0 +1,33 @@
+set Dimension = 2
+set End time = 1.0e6 years
+set Initial time step = 1.0e3 years
+set Maximum time step = 1.0e4 years
+
+subsection Geometry model
+  set Model name = box
+  subsection Box
+    set X extent = 1000e3
+    set Y extent = 1000e3
+  end
+end
+
+subsection Material model
+  set Model name = visco plastic
+  set Reference density = 2608.9119
+  set Thermal expansion coefficient = 1.794399e-05
+
+  subsection Density model
+    set Model name = boussinesq
+  end
+
+  subsection Thermal model
+    set Model name = constant
+    set Reference temperature = 273.15 K
+    set Thermal diffusivity = 1.0e-6
+    set Specific heat = 1200
+    set Thermal conductivity = 3.0
+  end
+
+  subsection Viscosity model
+    set Model name = power law
+    set Reference viscosity =
