@@ -1,92 +1,89 @@
-# ASPECT parameter file
+# This setup is a copy of
+# cookbook/onset-of-convection/onset-of-convection.prm
+# with the difference that the geometry is a 2D cylindrical
+# annulus and the initial and boundary temperatures
+# are reduced to generate a lower Rayleigh number system.
 
-set Dimension = 2
-set Initial global refinement = 3
-set Maximum refinement level = 8
-set Initial adaptive refinement = 0
+set Dimension                              = 2
+set Use years instead of seconds           = true
+set Output directory                       = output
+set Pressure normalization                 = surface
+set Surface pressure                       = 0
+set Use conduction timestep                = true
 
-subsection Unit system
-  set Unit system = dimensional
-  set Magnitude = 11.859055
+subsection Termination criteria
+  set Termination criteria                 = end step
+  set End step                             = 100
+end
+
+subsection Formulation
+  set Formulation = Boussinesq approximation
 end
 
 subsection Geometry model
-  set Geometry model = box
-  subsection Box
-    set X extent = 1e6
-    set Y extent = 1e6
+  set Model name = spherical shell
+
+  subsection Spherical shell
+    set Outer radius = 6371000
+    set Inner radius = 3481000
+  end
+end
+
+subsection Initial temperature model
+  set Model name = function
+
+  subsection Function
+    set Coordinate system = spherical
+    set Variable names = r,phi
+    set Function expression = 1600 + 10*sin(10*phi)
+  end
+end
+
+subsection Boundary temperature model
+  set Fixed temperature boundary indicators = bottom, top
+  set List of model names = spherical constant
+
+  subsection Spherical constant
+    set Inner temperature = 2000
+    set Outer temperature = 0
+  end
+end
+
+subsection Boundary velocity model
+  set Tangential velocity boundary indicators = bottom, top
+end
+
+subsection Gravity model
+  set Model name = radial constant
+
+  subsection Radial constant
+    set Magnitude = 11.859055
   end
 end
 
 subsection Material model
-  set Material model = viscous
-  set Reference density = 3157.338207
-  set Thermal expansion coefficient = 2.120716e-05
-  set Specific heat = 1200
-  set Thermal conductivity = 3
-  set Reference temperature = 1600
-  set Reference pressure = 0
+  set Model name = simple
 
-  subsection Viscosity model
-    set Viscosity model = constant
-    set Constant viscosity = 9.339474e+19
+  subsection Simple model
+    set Reference density             = 3157.338207
+    set Reference specific heat       = 1250
+    set Reference temperature         = 0
+    set Thermal conductivity          = 4.0
+    set Thermal expansion coefficient = 2.120716e-05
+    set Viscosity                     = 9.339474e+19
   end
 end
 
-subsection Boundary conditions
-  subsection Velocity boundary conditions
-    set Bottom = free slip
-    set Top = free slip
-    set Left = free slip
-    set Right = free slip
-  end
-  subsection Temperature boundary conditions
-    set Bottom = fixed temperature
-    set Top = fixed temperature
-    subsection Fixed temperature
-      set Bottom temperature = 1600
-      set Top temperature = 300
-    end
-  end
+subsection Mesh refinement
+  set Initial global refinement                = 3
+  set Initial adaptive refinement              = 0
+  set Time steps between mesh refinement       = 0
 end
-
-subsection Initial conditions
-  subsection Temperature model
-    set Temperature model = adiabatic
-    subsection Adiabatic
-      set Surface temperature = 300
-      set Adiabatic surface temperature = 300
-      set Adiabatic gradient = 0.5e-3 # K/m
-    end
-  end
-end
-
-subsection Stokes solver
-  set Linear solver = iterative
-  set Iterative solver type = gmres
-  set Preconditioner = block triangular
-  set Tolerance = 1e-5
-  set Maximum number of iterations = 1000
-end
-
-subsection Thermal solver
-  set Linear solver = iterative
-  set Iterative solver type = gmres
-  set Preconditioner = amg
-  set Tolerance = 1e-5
-  set Maximum number of iterations = 1000
-end
-
-set End time = 1e10
-set Initial time step = 1e6
-set Maximum time step = 1e7
-set Time step refinement factor = 1.2
-set Maximum number of time steps = 100
 
 subsection Postprocess
-  set Output directory = output
-  set Output format = vtu
-  set Output initial step = true
-  set Output frequency = 10
-  set Output variables = temperature, velocity, pressure, viscosity, density, thermal expansion coefficient
+  set List of postprocessors = velocity statistics, visualization
+
+  subsection Visualization
+    set Time steps between graphical output = 5
+  end
 end

@@ -28,10 +28,11 @@ def clean_response(text):
 
     text = text.strip()
 
+    # Remove triple backticks if present
     if text.startswith("```"):
         lines = text.split("\n")
         lines = lines[1:]  # remove first ```
-        if lines[-1].strip() == "```":
+        if lines and lines[-1].strip() == "```":
             lines = lines[:-1]
         text = "\n".join(lines)
 
@@ -39,7 +40,7 @@ def clean_response(text):
 
 
 # ==========================================================
-# PROMPT BUILDER (PURE GENERATION MODE)
+# PROMPT BUILDER
 # ==========================================================
 
 def build_prompt(modified_params):
@@ -57,12 +58,13 @@ The model must include and correctly apply the following parameters:
 
     prompt += """
 
-Requirements:
-- Output ONLY the full .prm file.
+STRICT REQUIREMENTS:
+- Output ONLY the .prm file content.
 - Do NOT include explanations.
-- Maintain proper ASPECT subsection syntax.
+- Use proper ASPECT syntax.
+- All subsections must be properly closed with 'end'.
+- Include geometry, material model, solver, mesh refinement, and postprocess sections.
 - Ensure the file is runnable by ASPECT.
-- Include necessary geometry, material model, solver, and postprocess sections.
 """
 
     return prompt
@@ -100,7 +102,8 @@ def generate_for_5_samples():
         # Save prompt
         with open(os.path.join(sample_path, "prompt.txt"),
                   "w",
-                  encoding="utf-8") as f:
+                  encoding="utf-8",
+                  newline="\n") as f:
             f.write(prompt)
 
         try:
@@ -114,11 +117,12 @@ def generate_for_5_samples():
 
             generated_prm = clean_response(response.text)
 
-            # Save generated PRM
+            # Save generated PRM with UNIX line endings
             with open(os.path.join(sample_path, "generated_by_llm.prm"),
                       "w",
-                      encoding="utf-8") as f:
-                f.write(generated_prm)
+                      encoding="utf-8",
+                      newline="\n") as f:
+                f.write(generated_prm.replace("\r\n", "\n"))
 
             print(f"✅ PRM generated successfully for {sample}")
 
@@ -127,7 +131,7 @@ def generate_for_5_samples():
 
         processed += 1
 
-    print("\n🚀 Finished generating PRMs for 5 samples using Gemini Pro.")
+    print("\n🚀 Finished generating PRMs for 5 samples using Gemini 2.5 Flash.")
 
 
 # ==========================================================
